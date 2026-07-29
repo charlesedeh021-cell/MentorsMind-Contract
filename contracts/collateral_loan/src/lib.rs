@@ -23,6 +23,15 @@ pub struct Loan {
 }
 
 #[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PositionAtRisk {
+    pub borrower: Address,
+    pub health_factor: u32,
+    pub collateral: i128,
+    pub debt: i128,
+}
+
+#[contracttype]
 #[derive(Clone)]
 pub enum DataKey {
     Admin,
@@ -35,6 +44,7 @@ pub enum DataKey {
     AccruedInterestVault,
     TotalBadDebt,
     MaxPriceStaleness,
+    HealthWatchList,
 }
 
 #[contractclient(name = "OracleClient")]
@@ -450,6 +460,29 @@ impl CollateralLoanContract {
             .unwrap_or(MAX_PRICE_STALENESS_SECS);
         let now = env.ledger().timestamp();
         now.saturating_sub(last_update) <= max_staleness
+    }
+
+    pub fn get_watchlist_count(env: Env) -> u32 {
+        let watchlist: soroban_sdk::Vec<Address> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::HealthWatchList)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(&env));
+        watchlist.len()
+    }
+
+    fn add_to_watchlist(env: &Env, borrower: &Address) {
+        let mut watchlist: soroban_sdk::Vec<Address> = env
+            .storage()
+            .persistent()
+            .get(&DataKey::HealthWatchList)
+            .unwrap_or_else(|| soroban_sdk::Vec::new(env));
+        if !watchlist.contains(borrower) {
+            watchlist.push_back(borrower.clone());
+            env.storage()
+                .persistent()
+                .set(&DataKey::HealthWatchList, &watchlist);
+        }
     }
 
     fn require_initialized(env: &Env) {
